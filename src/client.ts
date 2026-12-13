@@ -414,21 +414,26 @@ export interface MyAttendance {
 /**
  * The answers an activity's `actions` array is offering, parsed once.
  *
- * Both `offers` and `can_respond` on {@link MyAttendance} come from this, so an
- * activity cannot be reported answerable while offering nothing a caller could
- * actually submit.
+ * Shared by {@link HoldsportClient.attendanceActions} and by `offers` and
+ * `can_respond` on {@link MyAttendance}, so reading and writing cannot disagree
+ * about what an activity accepts. They did: the write path kept only codes 1
+ * and 2, so an availability activity reported "Til rådighed" on offer and
+ * attendanceActions then discarded it, leaving only Afmeld to submit.
+ *
+ * `user` is the server's own row, which attendanceActions echoes back verbatim
+ * as the request body.
  */
 function offeredAnswers(
   actions?: Array<{ activities_user?: unknown } | null> | null,
-): Array<{ name: string; joined_status: number }> {
+): Array<{ name: string; joined_status: number; user: Record<string, unknown> }> {
   return (actions ?? []).flatMap((x) => {
     const u = x?.activities_user;
     if (!u || typeof u !== "object") return [];
     const row = u as Record<string, unknown>;
     // An absent or non-numeric code is dropped rather than carried as NaN,
-    // which would count as an answer on offer and then match nothing. A
-    // numeric code this client does not recognise is kept — the server is the
-    // authority on what it will accept.
+    // which would slip past the closed-registration refusal and then match
+    // nothing. A numeric code this client does not recognise is kept — the
+    // server is the authority on what it will accept.
     //
     // null and "" are excluded explicitly because Number() turns both into 0,
     // and 0 is a real answer ("Til rådighed") rather than a rejected sentinel.
@@ -436,8 +441,40 @@ function offeredAnswers(
     if (raw === null || raw === undefined || raw === "") return [];
     const joined = Number(raw);
     if (!Number.isFinite(joined)) return [];
-    return [{ name: String(row.name ?? ""), joined_status: joined }];
+    return [{ name: String(row.name ?? ""), joined_status: joined, user: row }];
   });
+}
+
+/**
+ * One response the server will accept for an activity right now.
+ *
+ * The body is the server's own, echoed back verbatim rather than rebuilt: the
+ * payload, the path and even the HTTP method vary per activity (POST to create
+ * a row when registration is open, PUT to a row-specific path when updating an
+ * existing answer), and inventing any of them is how a write silently targets
+ * the wrong thing.
+ */
+export interface AttendanceAction {
+  /** The server's own label — "Tilmeld" / "Afmeld" / "Til rådighed". */
+  name: string;
+  /**
+   * The code this answer submits. 2 is always "not attending"; the positive
+   * answer is 1 (`Tilmeld`) on an ordinary activity but **0** (`Til rådighed`)
+   * on one where the coach picks the squad from those who put themselves
+   * forward — such an activity never offers 1 at all.
+   *
+   * Deliberately not narrowed to a union: this is whatever the server offered,
+   * and the set is open. Do not assume a positive answer is 1.
+   *
+   * Note this is a *different* vocabulary from {@link MyAttendance.code},
+   * which reads back 3 for the same "Til rådighed" answer this writes as 0.
+   */
+  joined_status: number;
+  /** Verbatim request body. */
+  body: Record<string, unknown>;
+  /** Verbatim path and method from the activity. */
+  path: string;
+  method: string;
 }
 
 /**
@@ -1007,6 +1044,61 @@ export class HoldsportClient {
     }
   }
 
+  /**
+   * Perform an authenticated write and return the parsed body.
+   *
+   * This is the **only** REST write path in the client and exists solely for
+   * {@link respondToActivity}. Private on purpose: there is still no arbitrary
+   * request escape hatch, and the path is never assembled by a caller — it
+   * comes from the activity's own `action_path`.
+   */
+  private async send(
+    method: string,
+    path: string,
+    body: unknown,
+  ): Promise<unknown> {
+    const url = new URL(
+      path.startsWith("http")
+        ? path
+        : `${DEFAULT_BASE_URL}/${path.replace(/^\/*(v1\/)?/, "")}`,
+    );
+
+    // This path is response data, not something assembled here, and the
+    // request carries HTTP Basic credentials. An absolute action_path pointing
+    // anywhere else would hand the user's Holdsport password to that host.
+    if (url.host !== new URL(DEFAULT_BASE_URL).host) {
+      throw new Error(
+        `refusing to send credentials to ${url.host}; expected ${new URL(DEFAULT_BASE_URL).host}`,
+      );
+    }
+    const auth = Buffer.from(
+      `${this.config.username}:${this.config.password}`,
+    ).toString("base64");
+
+    const res = await fetch(url, {
+      method,
+      headers: {
+        Authorization: `Basic ${auth}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+
+    const text = await res.text();
+    if (!res.ok) {
+      throw new Error(
+        `HTTP ${res.status} ${res.statusText} for ${method} ${url.pathname}\n${text}`,
+      );
+    }
+    if (!text) return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
+  }
+
   /** Resolve the target team from an explicit id, else the configured default. */
   private resolveTeam(teamId?: string): string {
     const team = teamId ?? this.config.teamId;
@@ -1076,6 +1168,123 @@ export class HoldsportClient {
 
   listNotes(teamId?: string): Promise<unknown> {
     return this.get(`teams/${this.resolveTeam(teamId)}/notes`);
+  }
+
+  /**
+   * The responses Holdsport will accept for an activity *right now*.
+   *
+   * Read fresh rather than taken from an earlier listing: registration closes,
+   * and a plan drawn up an hour ago may be offering a choice the server will
+   * no longer take. An empty array means exactly that.
+   */
+  async attendanceActions(
+    activityId: string | number,
+  ): Promise<AttendanceAction[]> {
+    const a = (await this.get(`activities/${activityId}`)) as {
+      actions?: Array<{ activities_user?: Record<string, unknown> }> | null;
+      action_path?: string;
+      action_method?: string;
+    } | null;
+    if (!a) throw new Error(`activity ${activityId} not found`);
+
+    const offered = a.actions ?? [];
+
+    // Defaulting these would rebuild the two things this method exists not to
+    // rebuild. A missing path with a non-empty actions array would POST the
+    // payload at the API root; a present row-specific path with a missing
+    // method would POST to a row — the "write lands on the wrong row" case the
+    // design is built to prevent. Both are refusals, not defaults.
+    const path = a.action_path?.trim();
+    const method = a.action_method?.trim();
+    if (offered.length > 0 && (!path || !method)) {
+      throw new Error(
+        `activity ${activityId} offers responses but no ${
+          !path ? "action_path" : "action_method"
+        }; refusing to guess how to submit one`,
+      );
+    }
+
+    return offeredAnswers(offered).map((o) => ({
+      name: o.name,
+      joined_status: o.joined_status,
+      // The server's own payload, minus the label the UI shows. JSON.stringify
+      // drops an undefined value, so the wire body is the server's verbatim.
+      body: { activities_user: { ...o.user, name: undefined } },
+      path: path!,
+      method: method!,
+    }));
+  }
+
+  /**
+   * Answer an activity — sign up or withdraw. **This writes to production.**
+   *
+   * The one REST write in this client. Three things keep it narrow:
+   *
+   * - It refuses without `confirm: true`, like the activity write paths.
+   * - It never builds the request. The path, the HTTP method and the body all
+   *   come from the activity's own `actions` — which vary: POST to create a
+   *   row while registration is open, PUT to a row-specific path to change an
+   *   existing answer.
+   * - It re-reads those actions immediately before writing, so a closed
+   *   registration fails loudly instead of being forced.
+   */
+  async respondToActivity(
+    activityId: string | number,
+    want: "attend" | "decline",
+    opts: { confirm?: boolean } = {},
+  ): Promise<{ name: string; joined_status: number }> {
+    const actions = await this.attendanceActions(activityId);
+    if (actions.length === 0) {
+      throw new Error(
+        `activity ${activityId} accepts no response right now ` +
+          "(registration closed, or it is not yours to answer)",
+      );
+    }
+
+    // The intent stays binary; which code carries it is the server's to decide.
+    //
+    // Holdsport's negative answer is always 2. Its positive answer is not
+    // always 1: a game or cup where the coach picks the squad offers
+    // "Til rådighed" (0) and never offers 1 at all. Both mean "count me in" to
+    // the person answering, so resolving the intent against what is actually
+    // offered is what keeps "attend" working on every kind of activity. Mapping
+    // the word to a fixed code instead is what made signing up for a cup fail
+    // with `offers no "attend" option; available: Afmeld (2)`.
+    const DECLINE = 2;
+    const candidates = actions.filter((x) =>
+      want === "decline"
+        ? x.joined_status === DECLINE
+        : x.joined_status !== DECLINE,
+    );
+
+    if (candidates.length === 0) {
+      throw new Error(
+        `activity ${activityId} offers no "${want}" option; available: ` +
+          actions.map((x) => `${x.name} (${x.joined_status})`).join(", "),
+      );
+    }
+    // Never guess. One positive answer is the shape every activity seen so far
+    // takes, and picking one of two would silently send an answer the caller
+    // did not choose — the exact failure this method's "never invent a request"
+    // design exists to prevent.
+    if (candidates.length > 1) {
+      throw new Error(
+        `activity ${activityId} offers more than one "${want}" option ` +
+          `(${candidates.map((x) => `${x.name} (${x.joined_status})`).join(", ")}); ` +
+          "refusing to guess which you meant",
+      );
+    }
+    const action = candidates[0]!;
+
+    if (opts.confirm !== true) {
+      throw new Error(
+        `refusing to write: pass confirm: true to answer "${action.name}" ` +
+          `on activity ${activityId}`,
+      );
+    }
+
+    await this.send(action.method, action.path, action.body);
+    return { name: action.name, joined_status: action.joined_status };
   }
 
   listTasks(activityId: string): Promise<unknown> {
@@ -1512,10 +1721,14 @@ export class HoldsportClient {
           // array. Counting the array's length would call it open and the
           // write would then be refused.
           //
-          // Derived from the same parse as `offers`, so "answerable" means an
-          // answer is actually on offer rather than merely that the array was
-          // non-empty.
-          offers,
+          // Derived from the same parse the write path uses, so "answerable"
+          // here means "a write would find something to send" rather than
+          // merely "the array was non-empty". The raw row is the write path's
+          // concern and is not part of what a reader is told.
+          offers: offers.map((o) => ({
+            name: o.name,
+            joined_status: o.joined_status,
+          })),
           can_respond: offers.length > 0,
         };
       }
