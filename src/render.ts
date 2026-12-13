@@ -9,10 +9,12 @@
 import type {
   ActivityDetail,
   ActivitySummary,
+  AttendanceAction,
   ChatRoomDetail,
   ChatRoomSummary,
   EmailDetail,
   EmailSummary,
+  MyAttendance,
   NewActivity,
   RosterEntry,
 } from "./client.ts";
@@ -254,7 +256,10 @@ export function renderActivities(rows: ActivitySummary[]): string {
       r.meeting_time,
       clip(r.event_type, 16),
       clip(r.place, 18),
-      String(r.attendee_count),
+      // "12/20" when the activity is capped; uncapped shows the bare count.
+      r.max_attendees
+        ? `${r.attendee_count}/${r.max_attendees}`
+        : String(r.attendee_count),
       (r.is_cancelled ? "✗ " : "") + clip(r.name || "(unnamed)", 30),
     ]),
   );
@@ -366,4 +371,62 @@ export function renderActivity(
     block("No answer", a.attendance.no_answer);
   }
   return lines.join("\n");
+}
+
+/**
+ * Your own sign-up per activity as a table: id, when, your status, the answers
+ * still on offer, and the activity name. `activities` supplies when/name (the
+ * attendance rows carry only ids); an activity it doesn't cover still gets a
+ * row, with those cells blank. Ordered by start time, unknowns last.
+ */
+export function renderMyAttendance(
+  attendance: MyAttendance[],
+  activities: ActivitySummary[],
+): string {
+  if (attendance.length === 0) return "(no activities)";
+  const clip = (s: string, n: number) =>
+    s.length > n ? `${s.slice(0, n - 1)}…` : s;
+  const byId = new Map(activities.map((a) => [a.id, a]));
+  const rows = attendance
+    .map((m) => ({ m, a: byId.get(m.activity_id) }))
+    .sort((x, y) => {
+      if (!x.a || !y.a) return x.a ? -1 : y.a ? 1 : 0;
+      return x.a.time.localeCompare(y.a.time);
+    });
+  const body = table(
+    ["Id", "When", "Status", "Can answer", "Name"],
+    rows.map(({ m, a }) => [
+      String(m.activity_id),
+      a ? cell(a.time) : "",
+      m.label || "(no answer)",
+      m.can_respond ? m.offers.map((o) => o.name).join(" / ") : "closed",
+      a ? (a.is_cancelled ? "✗ " : "") + clip(a.name || "(unnamed)", 30) : "",
+    ]),
+  );
+  return `${body}\n\n${attendance.length} activities`;
+}
+
+/** The answers an activity accepts right now, with the request each would send. */
+export function renderAttendanceActions(actions: AttendanceAction[]): string {
+  if (actions.length === 0) return "(registration closed — no answers accepted)";
+  return table(
+    ["Answer", "Code", "Request"],
+    actions.map((x) => [x.name, String(x.joined_status), `${x.method} ${x.path}`]),
+  );
+}
+
+/**
+ * Preview of an answer about to be submitted, for the CLI's dry-run/confirm:
+ * which activity, which of the server's answers, and the request it becomes.
+ */
+export function renderResponsePlan(
+  activity: Pick<ActivityDetail, "id" | "name" | "time">,
+  action: AttendanceAction,
+): string {
+  return [
+    `# ${activity.name || "(unnamed)"}  (activity ${activity.id})`,
+    `When:     ${cell(activity.time)}`,
+    `Answer:   ${action.name}`,
+    `Request:  ${action.method} ${action.path}`,
+  ].join("\n");
 }

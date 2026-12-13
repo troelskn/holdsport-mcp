@@ -3,10 +3,12 @@ import { describe, expect, it } from "bun:test";
 import type {
   ActivityDetail,
   ActivitySummary,
+  AttendanceAction,
   ChatRoomDetail,
   ChatRoomSummary,
   EmailDetail,
   EmailSummary,
+  MyAttendance,
   RosterEntry,
 } from "../src/client.ts";
 import {
@@ -15,11 +17,14 @@ import {
   isScalar,
   renderActivities,
   renderActivity,
+  renderAttendanceActions,
   renderChatRooms,
   renderChatTranscript,
   renderEmail,
   renderEmails,
   renderHuman,
+  renderMyAttendance,
+  renderResponsePlan,
   rosterCsv,
   rosterTable,
   table,
@@ -373,5 +378,136 @@ describe("renderActivity", () => {
     expect(out).toContain("Not attending (1):");
     expect(out).toContain("  - Dee Day");
     expect(out).not.toContain("No answer ("); // empty bucket omitted
+  });
+});
+
+describe("renderActivities capacity", () => {
+  const base: ActivitySummary = {
+    id: 1,
+    name: "Træning",
+    time: "2026-06-04T16:10:00+02:00",
+    end_time: "",
+    place: "Hallen",
+    meeting_time: "",
+    event_type: "Træning",
+    is_cancelled: false,
+    attendee_count: 12,
+  };
+
+  it("shows count/max when the activity is capped", () => {
+    expect(renderActivities([{ ...base, max_attendees: 20 }])).toContain(
+      "12/20",
+    );
+  });
+
+  it("shows the bare count when uncapped", () => {
+    const out = renderActivities([{ ...base, max_attendees: null }]);
+    expect(out).toContain("12");
+    expect(out).not.toContain("12/");
+  });
+});
+
+describe("renderMyAttendance", () => {
+  const activity = (
+    id: number,
+    name: string,
+    time: string,
+  ): ActivitySummary => ({
+    id,
+    name,
+    time,
+    end_time: "",
+    place: "",
+    meeting_time: "",
+    event_type: "",
+    is_cancelled: false,
+    attendee_count: 0,
+  });
+  const mine = (
+    over: Partial<MyAttendance> & { activity_id: number },
+  ): MyAttendance => ({
+    code: -1,
+    label: "",
+    updated_at: "",
+    can_respond: false,
+    offers: [],
+    ...over,
+  });
+
+  it("joins status with the activity's name and time, ordered by start", () => {
+    const out = renderMyAttendance(
+      [
+        mine({
+          activity_id: 2,
+          code: 1,
+          label: "Tilmeldt",
+          can_respond: true,
+          offers: [{ name: "Afmeld", joined_status: 2 }],
+        }),
+        mine({
+          activity_id: 1,
+          can_respond: true,
+          offers: [
+            { name: "Til rådighed", joined_status: 0 },
+            { name: "Afmeld", joined_status: 2 },
+          ],
+        }),
+      ],
+      [
+        activity(1, "Cup", "2026-06-04T16:10:00+02:00"),
+        activity(2, "Træning", "2026-06-05T18:00:00+02:00"),
+      ],
+    );
+    const lines = out.split("\n");
+    expect(lines[2]).toContain("Cup");
+    expect(lines[2]).toContain("04-06-2026 16:10");
+    expect(lines[2]).toContain("(no answer)");
+    expect(lines[2]).toContain("Til rådighed / Afmeld");
+    expect(lines[3]).toContain("Tilmeldt");
+    expect(lines[3]).toContain("Træning");
+    expect(out).toContain("2 activities");
+  });
+
+  it("marks closed registration and keeps a row for an unknown activity", () => {
+    const out = renderMyAttendance(
+      [mine({ activity_id: 9, code: 2, label: "Afmeldt" })],
+      [],
+    );
+    expect(out).toMatch(/9\s+Afmeldt\s+closed/);
+  });
+
+  it("handles no activities", () => {
+    expect(renderMyAttendance([], [])).toBe("(no activities)");
+  });
+});
+
+describe("renderAttendanceActions / renderResponsePlan", () => {
+  const action: AttendanceAction = {
+    name: "Tilmeld",
+    joined_status: 1,
+    body: { activities_user: { joined_status: 1 } },
+    path: "/v1/activities/900/activities_users",
+    method: "POST",
+  };
+
+  it("lists each answer with the request it would send", () => {
+    const out = renderAttendanceActions([action]);
+    expect(out).toContain("Tilmeld");
+    expect(out).toContain("POST /v1/activities/900/activities_users");
+  });
+
+  it("says so when registration is closed", () => {
+    expect(renderAttendanceActions([])).toContain("registration closed");
+  });
+
+  it("previews the activity, the answer and the request", () => {
+    const out = renderResponsePlan(
+      { id: 900, name: "Cup", time: "2026-06-04T16:10:00+02:00" },
+      action,
+    );
+    expect(out).toContain("# Cup  (activity 900)");
+    expect(out).toContain("04-06-2026 16:10");
+    expect(out).toContain("Answer:   Tilmeld");
+    expect(out).toContain("Request:  POST /v1/activities/900/activities_users");
   });
 });

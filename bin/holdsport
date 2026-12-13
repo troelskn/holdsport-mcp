@@ -11,9 +11,9 @@
  * ../src/render.ts. This file is just argument parsing and output glue.
  *
  * API docs: https://github.com/Holdsport/holdsport-api
- * Everything is read-only except `activities create` and `activities edit`,
- * which preview by default and only write with an explicit --yes. There is no
- * raw-request escape hatch.
+ * Everything is read-only except `activities create`, `activities edit` and
+ * `respond`, which preview by default and only write with an explicit --yes.
+ * There is no raw-request escape hatch.
  *
  * Run with no arguments (or `--help`) for usage.
  *
@@ -35,12 +35,15 @@ import {
   renderActivities,
   renderActivity,
   renderActivityEdit,
+  renderAttendanceActions,
   renderChatRooms,
   renderChatTranscript,
   renderEmail,
   renderEmails,
   renderHuman,
+  renderMyAttendance,
   renderNewActivity,
+  renderResponsePlan,
   rosterCsv,
   rosterTable,
 } from "../src/render.ts";
@@ -106,6 +109,17 @@ function teamOf(flags: Query): string | undefined {
   return flags.team !== undefined ? String(flags.team) : undefined;
 }
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The --to / --max-pages flags of a date-window listing. */
+function windowOf(flags: Query): { to?: string; maxPages?: number } {
+  return {
+    to: flags.to !== undefined ? String(flags.to) : undefined,
+    maxPages:
+      flags["max-pages"] !== undefined ? Number(flags["max-pages"]) : undefined,
+  };
+}
+
 /**
  * The activity fields given as flags, as a sparse Partial<NewActivity>.
  * `activities create` requires name/date/start among them; `activities edit`
@@ -156,6 +170,8 @@ Core commands:
   notes                       List the team's notes
   activities [date|id]        Upcoming activities: type, place, sign-up count
                                 (date YYYY-MM-DD = from that day; flags: --page N)
+                                with --to YYYY-MM-DD: the whole window through that
+                                day, paging as needed (flags: --max-pages N)
                                 with an id: that activity + attendance (flags: --names)
   activities create           Create an activity — WRITES to Holdsport.
                                 Previews and exits by default; add --yes to create.
@@ -171,6 +187,13 @@ Core commands:
                                 keep their values. Previews an old → new diff by default;
                                 add --yes to apply. For a repeating activity only that
                                 occurrence is changed — never the rest of the series.
+  attendance [date|id]        Your own sign-up per activity, from date (default today)
+                                (flags: --to YYYY-MM-DD, --max-pages N)
+                                with an id: the answers that activity accepts right now
+  respond <id> attend|decline Sign up for / withdraw from an activity, as yourself —
+                                WRITES to Holdsport. Previews and exits by default;
+                                add --yes to submit. "attend" sends whichever positive
+                                answer the activity offers (Tilmeld or Til rådighed).
   event-types                 List the team's activity event types (ids for --event-type)
   tasks <activity_id>         List an activity's tasks
   user                        Show the current user profile
@@ -314,10 +337,22 @@ async function main(argv: string[]): Promise<void> {
         if (flags.json) return print(updated);
         return console.log(`Updated:\n\n${renderActivities([updated])}`);
       }
-      if (arg !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(arg)) {
+      if (arg !== undefined && !ISO_DATE.test(arg)) {
         const detail = await client.getActivity(arg);
         if (flags.json) return print(detail);
         return console.log(renderActivity(detail, { names: Boolean(flags.names) }));
+      }
+      if (flags.to !== undefined || flags["max-pages"] !== undefined) {
+        if (flags.page !== undefined) {
+          fail("--page cannot be combined with --to / --max-pages: a window is fetched whole");
+        }
+        const inRange = await client.activitiesInRange({
+          teamId: teamOf(flags),
+          from: arg,
+          ...windowOf(flags),
+        });
+        if (flags.json) return print(inRange);
+        return console.log(renderActivities(inRange));
       }
       const rows = await client.listActivities({
         teamId: teamOf(flags),
@@ -326,6 +361,47 @@ async function main(argv: string[]): Promise<void> {
       });
       if (flags.json) return print(rows);
       return console.log(renderActivities(rows));
+    }
+
+    case "attendance": {
+      // Like `activities`: a YYYY-MM-DD arg is a window start, any other arg
+      // is an activity id.
+      const arg = positional[0];
+      if (arg !== undefined && !ISO_DATE.test(arg)) {
+        const actions = await client.attendanceActions(arg);
+        if (flags.json) return print(actions);
+        return console.log(renderAttendanceActions(actions));
+      }
+      const range = { teamId: teamOf(flags), from: arg, ...windowOf(flags) };
+      if (flags.json) return print(await client.myAttendance(range));
+      // The attendance rows carry only activity ids, so the human view also
+      // fetches the same window's activities for their names and times.
+      const [mine, activities] = await Promise.all([
+        client.myAttendance(range),
+        client.activitiesInRange(range),
+      ]);
+      return console.log(renderMyAttendance(Object.values(mine), activities));
+    }
+
+    case "respond": {
+      const id = need(positional, 0, "activity_id");
+      const want = need(positional, 1, "attend|decline");
+      if (want !== "attend" && want !== "decline") {
+        fail(`answer must be "attend" or "decline", got "${want}"`);
+      }
+      if (!flags.yes) {
+        // Both reads; planResponse resolves the same answer --yes would send.
+        const [plan, activity] = await Promise.all([
+          client.planResponse(id, want),
+          client.getActivity(id),
+        ]);
+        console.log(renderResponsePlan(activity, plan));
+        console.log("\nDry run — nothing sent. Re-run with --yes to submit this answer.");
+        return;
+      }
+      const sent = await client.respondToActivity(id, want, { confirm: true });
+      if (flags.json) return print(sent);
+      return console.log(`Answered "${sent.name}" on activity ${id}.`);
     }
 
     case "event-types":
