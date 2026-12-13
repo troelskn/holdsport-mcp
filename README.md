@@ -12,7 +12,7 @@ Two binaries share the same underlying client:
 - **`bin/holdsport`** — the CLI (rosters, schedule, attendance, chat, email) for the terminal.
 - **`bin/holdsport-mcp`** — the MCP server, exposing the same commands as tools.
 
-All commands are **read-only** except three deliberate writes — creating an activity, editing one (see [Creating & editing activities](#creating--editing-activities)), and answering one on your own behalf (MCP only: `respond_to_activity`) — each gated behind an explicit `--yes` on the CLI or a `confirm: true` argument on the MCP tool. Everything else cannot modify data, making it safe to connect to an agent.
+All commands are **read-only** except three deliberate writes — creating an activity, editing one (see [Creating & editing activities](#creating--editing-activities)), and answering one on your own behalf (`respond` / `respond_to_activity`) — each gated behind an explicit `--yes` on the CLI or a `confirm: true` argument on the MCP tool. Everything else cannot modify data, making it safe to connect to an agent.
 
 To install on your local machine, using Claude Cowork, see: [Register with Claude Cowork](#register-with-claude-cowork)
 
@@ -43,7 +43,11 @@ bun bin/holdsport help
 bun bin/holdsport teams
 bun bin/holdsport roster --players --csv
 bun bin/holdsport activities 2026-06-01
+bun bin/holdsport activities 2026-06-01 --to 2026-06-30   # whole window, paged for you
 bun bin/holdsport activities <activity_id> --names
+bun bin/holdsport attendance --to 2026-06-30               # your own sign-up per activity
+bun bin/holdsport attendance <activity_id>                 # answers it accepts right now
+bun bin/holdsport respond <activity_id> attend             # dry run; add --yes to submit
 bun bin/holdsport chats
 bun bin/holdsport chats <room_id> --limit 20
 bun bin/holdsport emails --limit 20
@@ -65,6 +69,8 @@ Chat, email, and activities are **not** part of the REST API — they live on th
 `emails` lists your inbox most-recent first (subject, sender, date, read state; `--sent` for the sent box); `emails <email_id>` shows one email's body and attachments. Note that bulk-email bodies are stored as HTML, so the content may contain HTML and merge placeholders like `{{ fornavn }}`.
 
 `activities [date]` lists a team's upcoming activities (type, place, meeting time, sign-up count), paginated with `--page`. `activities <activity_id>` shows one activity with a full attendance breakdown — counts plus, with `--names`, the named attending / not-attending / no-answer lists. Activities carry an optional meeting time (Mødetid), shown as the `Meet` column/line.
+
+`attendance [date]` shows your own sign-up for each of a team's activities from `date` (default today) through `--to`, with the answers each still accepts; `attendance <activity_id>` lists what one activity accepts right now. `respond <activity_id> attend|decline` signs you up or withdraws you — **a write**: it prints the answer and the request it would send and exits, and only submits with `--yes`. `attend` sends whichever positive answer the activity offers (`Tilmeld`, or `Til rådighed` where the coach picks the squad).
 
 Signing in to the GraphQL side requires the **login username** (e.g. `your-login`) — not the email or member number. Since REST auth also accepts the login username, a single `HOLDSPORT_USERNAME` set to it works for every command.
 

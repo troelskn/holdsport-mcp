@@ -1241,6 +1241,32 @@ export class HoldsportClient {
     want: "attend" | "decline",
     opts: { confirm?: boolean } = {},
   ): Promise<{ name: string; joined_status: number }> {
+    const action = await this.planResponse(activityId, want);
+
+    if (opts.confirm !== true) {
+      throw new Error(
+        `refusing to write: pass confirm: true to answer "${action.name}" ` +
+          `on activity ${activityId}`,
+      );
+    }
+
+    await this.send(action.method, action.path, action.body);
+    return { name: action.name, joined_status: action.joined_status };
+  }
+
+  /**
+   * The exact request {@link respondToActivity} would send for `want` — a
+   * read, nothing is written. Powers the CLI's dry run, and is the single
+   * place the intent is resolved, so the preview and the write cannot disagree
+   * about which answer "attend" means on a given activity.
+   *
+   * Throws when registration is closed, or when the activity offers no answer
+   * (or more than one) matching `want`.
+   */
+  async planResponse(
+    activityId: string | number,
+    want: "attend" | "decline",
+  ): Promise<AttendanceAction> {
     const actions = await this.attendanceActions(activityId);
     if (actions.length === 0) {
       throw new Error(
@@ -1282,17 +1308,7 @@ export class HoldsportClient {
           "refusing to guess which you meant",
       );
     }
-    const action = candidates[0]!;
-
-    if (opts.confirm !== true) {
-      throw new Error(
-        `refusing to write: pass confirm: true to answer "${action.name}" ` +
-          `on activity ${activityId}`,
-      );
-    }
-
-    await this.send(action.method, action.path, action.body);
-    return { name: action.name, joined_status: action.joined_status };
+    return candidates[0]!;
   }
 
   listTasks(activityId: string): Promise<unknown> {

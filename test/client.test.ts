@@ -2245,6 +2245,30 @@ describe("respondToActivity refuses to invent a request", () => {
     expect(writes()).toEqual([]);
   });
 
+  it("planResponse resolves the request without writing", async () => {
+    const { writes } = stubActivity({
+      id: 900,
+      action_method: "PUT",
+      action_path: "/v1/activities/900/activities_users/555",
+      actions: OPEN_ACTIONS,
+    });
+    const plan = await new HoldsportClient(baseConfig).planResponse(900, "decline");
+    expect(plan).toMatchObject({
+      name: "Afmeld",
+      joined_status: 2,
+      method: "PUT",
+      path: "/v1/activities/900/activities_users/555",
+    });
+    expect(writes()).toEqual([]);
+  });
+
+  it("planResponse refuses a closed registration", async () => {
+    stubActivity({ id: 900, actions: [] });
+    await expect(
+      new HoldsportClient(baseConfig).planResponse(900, "attend"),
+    ).rejects.toThrow(/accepts no response right now/);
+  });
+
   it("will not send credentials to a host the server chose", async () => {
     // action_path is response data, and the request carries HTTP Basic auth.
     const { writes } = stubActivity({

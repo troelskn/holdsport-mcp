@@ -39,7 +39,7 @@ Everything is a read except `createActivity` / `updateActivity` / `respondToActi
 
 - No raw request/path/GraphQL escape hatch in the CLI or MCP tools. The one endpoint not fixed in advance is `respondToActivity`'s, which comes from the activity's own `actions` — bounded instead by refusing a missing path or method, and refusing any target but `https://api.holdsport.dk`.
 - **A new client capability needs an MCP tool.** The MCP server is the point of the package; leaving a method CLI-only quietly halves the feature.
-- Writes are gated: CLI `--yes` (dry-run/diff by default), MCP `confirm: true`.
+- Writes are gated: CLI `--yes` (dry-run/diff by default), MCP `confirm: true`. The CLI's `respond` dry run uses `planResponse`, the same resolution `respondToActivity` writes from, so preview and write cannot pick different answers.
 - `send()` is the client's **only** REST write transport and exists solely for `respondToActivity`. It is private, and callers never assemble a path — the path comes from the activity itself. It is also never *defaulted*: a missing `action_path` or `action_method` is refused, because defaulting them rebuilds the two things reading them from the server was meant to avoid.
 - No delete is exposed anywhere. The API *can* delete — `CancelActivity` with `mark_as_canceled: false` removes an activity outright (verified live) — but no command or tool wraps it, deliberately.
 
