@@ -10,7 +10,8 @@
  * escape hatch. All tools are reads except three deliberate writes:
  * `create_activity`, `update_activity` and `respond_to_activity`, each gated
  * on an explicit `confirm: true` so an agent has to surface the details to its
- * user before writing. The chat/email tools are GraphQL reads only — `SignIn`
+ * user before writing. Starting the server with `--read-only` drops those
+ * three altogether: they are never registered, so no prompt can reach them. The chat/email tools are GraphQL reads only — `SignIn`
  * mints an auth token but writes no data, and no generic GraphQL tool is
  * exposed.
  *
@@ -49,22 +50,34 @@ type Credentials = { username: string; password: string };
 
 /**
  * Parse startup flags. Strict: an unknown flag is a startup error rather than
- * silently ignored. Returns the env credentials when `--credentials-from-env`
- * is set, else undefined (credentials then come from each tool call).
+ * silently ignored.
+ *
+ * - `credentials`: the env credentials when `--credentials-from-env` is set,
+ *   else undefined (credentials then come from each tool call).
+ * - `readOnly`: whether `--read-only` was given. Off by default.
  */
-function startupCredentials(): Credentials | undefined {
-  let values: { "credentials-from-env"?: boolean };
+function startupOptions(): {
+  credentials: Credentials | undefined;
+  readOnly: boolean;
+} {
+  let values: { "credentials-from-env"?: boolean; "read-only"?: boolean };
   try {
     ({ values } = parseArgs({
       args: process.argv.slice(2),
-      options: { "credentials-from-env": { type: "boolean" } },
+      options: {
+        "credentials-from-env": { type: "boolean" },
+        "read-only": { type: "boolean" },
+      },
       strict: true,
       allowPositionals: false,
     }));
   } catch (err) {
     fail(err instanceof Error ? err.message : String(err));
   }
-  if (!values["credentials-from-env"]) return undefined;
+  const readOnly = values["read-only"] === true;
+  if (!values["credentials-from-env"]) {
+    return { credentials: undefined, readOnly };
+  }
 
   const username = process.env.HOLDSPORT_USERNAME;
   const password = process.env.HOLDSPORT_PASSWORD;
@@ -74,7 +87,7 @@ function startupCredentials(): Credentials | undefined {
         "to be set in the environment",
     );
   }
-  return { username, password };
+  return { credentials: { username, password }, readOnly };
 }
 
 /** Startup failure: stdout is the MCP channel, so report on stderr and exit. */
@@ -83,7 +96,7 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-const envCredentials = startupCredentials();
+const { credentials: envCredentials, readOnly } = startupOptions();
 
 const server = new McpServer({ name: "holdsport", version: "1.0.0" });
 
@@ -216,6 +229,16 @@ function tool<Extra extends z.ZodRawShape>(
     },
   );
 }
+
+/**
+ * Register a tool that writes to Holdsport — unless the server was started
+ * with `--read-only`. Then the tool is never registered: it is absent from
+ * the tool list rather than present-but-refusing, so a read-only server can't
+ * be talked into a write.
+ */
+const writeTool: typeof tool = (name, config, run) => {
+  if (!readOnly) tool(name, config, run);
+};
 
 tool(
   "teams",
@@ -352,7 +375,7 @@ tool(
   (client, a) => client.attendanceActions(a.activity_id),
 );
 
-tool(
+writeTool(
   "respond_to_activity",
   {
     title: "Answer an activity — WRITES",
@@ -413,7 +436,7 @@ tool(
   (client, a) => client.listEventTypes(a.team_id),
 );
 
-tool(
+writeTool(
   "create_activity",
   {
     title: "Create activity (WRITE)",
@@ -478,7 +501,7 @@ tool(
   },
 );
 
-tool(
+writeTool(
   "update_activity",
   {
     title: "Edit activity (WRITE)",
