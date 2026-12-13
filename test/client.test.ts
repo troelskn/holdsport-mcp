@@ -657,9 +657,9 @@ describe("HoldsportClient activities (GraphQL)", () => {
               endtime: { iso8601: "2026-06-05T20:00:00+02:00" },
               event_type: { name: "Kamp" },
               attendee_count: 12,
-      max_attendees: null,
-      has_waiting_list: false,
-      registration_deadline: "",
+              max_attendees: null,
+              has_waiting_list: false,
+              registration_deadline: "",
             },
           ],
         },
@@ -675,9 +675,9 @@ describe("HoldsportClient activities (GraphQL)", () => {
               endtime: { iso8601: "2026-06-04T17:40:00+02:00" },
               event_type: { name: "Træning" },
               attendee_count: 22,
-      max_attendees: null,
-      has_waiting_list: false,
-      registration_deadline: "",
+              max_attendees: null,
+              has_waiting_list: false,
+              registration_deadline: "",
             },
           ],
         },
@@ -737,9 +737,9 @@ describe("HoldsportClient activities (GraphQL)", () => {
         event_type: { name: "Træning" },
         type: 1,
         attendee_count: 3,
-    max_attendees: null,
-    has_waiting_list: false,
-    registration_deadline: "",
+        max_attendees: null,
+        has_waiting_list: false,
+        registration_deadline: "",
         player_count: 2,
         coach_count: 1,
         max_attender: 999,
@@ -1421,7 +1421,10 @@ describe("activitiesInRange", () => {
   it("stops paging once a page has passed the window, and drops later rows", async () => {
     const { pageArgs } = stubPages([
       [row(1, "2026-06-04T16:00:00+02:00")],
-      [row(2, "2026-06-09T16:00:00+02:00"), row(3, "2026-06-20T16:00:00+02:00")],
+      [
+        row(2, "2026-06-09T16:00:00+02:00"),
+        row(3, "2026-06-20T16:00:00+02:00"),
+      ],
       [row(4, "2026-06-21T16:00:00+02:00")],
     ]);
     const rows = await new HoldsportClient(chatConfig).activitiesInRange({
@@ -1454,8 +1457,14 @@ describe("activitiesInRange", () => {
 
   it("de-duplicates activities repeated across pages", async () => {
     stubPages([
-      [row(1, "2026-06-04T16:00:00+02:00"), row(2, "2026-06-05T16:00:00+02:00")],
-      [row(2, "2026-06-05T16:00:00+02:00"), row(3, "2026-06-06T16:00:00+02:00")],
+      [
+        row(1, "2026-06-04T16:00:00+02:00"),
+        row(2, "2026-06-05T16:00:00+02:00"),
+      ],
+      [
+        row(2, "2026-06-05T16:00:00+02:00"),
+        row(3, "2026-06-06T16:00:00+02:00"),
+      ],
       [],
     ]);
     const rows = await new HoldsportClient(chatConfig).activitiesInRange({
@@ -1520,10 +1529,16 @@ describe("activitiesInRange", () => {
   it("carries the owning team name onto each row", async () => {
     stubPages([
       [
-        { ...row(1, "2026-06-04T16:00:00+02:00"), teams: [{ id: 9, name: "U13" }] },
+        {
+          ...row(1, "2026-06-04T16:00:00+02:00"),
+          teams: [{ id: 9, name: "U13" }],
+        },
         {
           ...row(2, "2026-06-05T16:00:00+02:00"),
-          teams: [{ id: 9, name: "U13" }, { id: 8, name: " U15 " }],
+          teams: [
+            { id: 9, name: "U13" },
+            { id: 8, name: " U15 " },
+          ],
         },
         row(3, "2026-06-06T16:00:00+02:00"),
       ],
@@ -1619,7 +1634,11 @@ describe("myAttendance", () => {
 
   it("reports no answer when you have no row at all", async () => {
     stubRest([
-      [act(2, "2026-06-04T16:00:00+02:00", [{ user_id: 999, status: "Tilmeldt", status_code: 1 }])],
+      [
+        act(2, "2026-06-04T16:00:00+02:00", [
+          { user_id: 999, status: "Tilmeldt", status_code: 1 },
+        ]),
+      ],
       [],
     ]);
     const got = await new HoldsportClient(baseConfig).myAttendance({
@@ -1641,10 +1660,17 @@ describe("myAttendance", () => {
     // and no Tilmeld. Filtering offers to a known 1-or-2 set is what would hide
     // it, leaving a caller to promise a sign-up the server does not accept.
     stubRest([
-      [act(4, "2026-06-04T16:00:00+02:00", [], [
-        { activities_user: { joined_status: 0, name: "Til rådighed" } },
-        { activities_user: { joined_status: 2, name: "Afmeld" } },
-      ])],
+      [
+        act(
+          4,
+          "2026-06-04T16:00:00+02:00",
+          [],
+          [
+            { activities_user: { joined_status: 0, name: "Til rådighed" } },
+            { activities_user: { joined_status: 2, name: "Afmeld" } },
+          ],
+        ),
+      ],
       [],
     ]);
     const got = await new HoldsportClient(baseConfig).myAttendance({
@@ -1663,12 +1689,19 @@ describe("myAttendance", () => {
     // real answer. Counted, they would report an activity answerable that
     // offers nothing a caller could submit.
     stubRest([
-      [act(5, "2026-06-04T16:00:00+02:00", [], [
-        { activities_user: { joined_status: null, name: "Tilmeld" } },
-        { activities_user: { joined_status: "", name: "Tilmeld" } },
-        { activities_user: { joined_status: "nonsense", name: "Afmeld" } },
-        { activities_user: { name: "Afmeld" } },
-      ])],
+      [
+        act(
+          5,
+          "2026-06-04T16:00:00+02:00",
+          [],
+          [
+            { activities_user: { joined_status: null, name: "Tilmeld" } },
+            { activities_user: { joined_status: "", name: "Tilmeld" } },
+            { activities_user: { joined_status: "nonsense", name: "Afmeld" } },
+            { activities_user: { name: "Afmeld" } },
+          ],
+        ),
+      ],
       [],
     ]);
     const got = await new HoldsportClient(baseConfig).myAttendance({
@@ -1684,9 +1717,11 @@ describe("myAttendance", () => {
     // has answered. The code set is open, so the server's own word is kept
     // rather than mapped to something invented.
     stubRest([
-      [act(3, "2026-06-04T16:00:00+02:00", [
-        { user_id: ME, status: "Ukendt", status_code: 5, updated_at: "x" },
-      ])],
+      [
+        act(3, "2026-06-04T16:00:00+02:00", [
+          { user_id: ME, status: "Ukendt", status_code: 5, updated_at: "x" },
+        ]),
+      ],
       [],
     ]);
     const got = await new HoldsportClient(baseConfig).myAttendance({
@@ -1716,7 +1751,10 @@ describe("myAttendance", () => {
 
   it("excludes activities past the window and stops once a page passes it", async () => {
     const { paths } = stubRest([
-      [act(1, "2026-06-04T16:00:00+02:00"), act(2, "2026-06-20T16:00:00+02:00")],
+      [
+        act(1, "2026-06-04T16:00:00+02:00"),
+        act(2, "2026-06-20T16:00:00+02:00"),
+      ],
       [act(3, "2026-06-25T16:00:00+02:00")],
     ]);
     const got = await new HoldsportClient(baseConfig).myAttendance({
@@ -1759,8 +1797,22 @@ describe("respondToActivity", () => {
     action_path: "/v1/activities/900/activities_users",
     action_method: "POST",
     actions: [
-      { activities_user: { user_id: 42, picked: 1, joined_status: 1, name: "Tilmeld" } },
-      { activities_user: { user_id: 42, picked: 1, joined_status: 2, name: "Afmeld" } },
+      {
+        activities_user: {
+          user_id: 42,
+          picked: 1,
+          joined_status: 1,
+          name: "Tilmeld",
+        },
+      },
+      {
+        activities_user: {
+          user_id: 42,
+          picked: 1,
+          joined_status: 2,
+          name: "Afmeld",
+        },
+      },
     ],
   };
 
@@ -1792,8 +1844,22 @@ describe("respondToActivity", () => {
     action_path: "/v1/activities/900/activities_users",
     action_method: "POST",
     actions: [
-      { activities_user: { user_id: 42, picked: 1, joined_status: 0, name: "Til rådighed" } },
-      { activities_user: { user_id: 42, picked: 1, joined_status: 2, name: "Afmeld" } },
+      {
+        activities_user: {
+          user_id: 42,
+          picked: 1,
+          joined_status: 0,
+          name: "Til rådighed",
+        },
+      },
+      {
+        activities_user: {
+          user_id: 42,
+          picked: 1,
+          joined_status: 2,
+          name: "Afmeld",
+        },
+      },
     ],
   };
 
@@ -1845,7 +1911,14 @@ describe("respondToActivity", () => {
       ...OPEN,
       actions: [
         ...OPEN.actions,
-        { activities_user: { user_id: 42, picked: 1, joined_status: 0, name: "Til rådighed" } },
+        {
+          activities_user: {
+            user_id: 42,
+            picked: 1,
+            joined_status: 0,
+            name: "Til rådighed",
+          },
+        },
       ],
     });
     await expect(
@@ -1905,7 +1978,14 @@ describe("respondToActivity", () => {
     stubActivity({
       ...OPEN,
       actions: [
-        { activities_user: { user_id: 42, picked: 1, joined_status: 2, name: "Afmeld" } },
+        {
+          activities_user: {
+            user_id: 42,
+            picked: 1,
+            joined_status: 2,
+            name: "Afmeld",
+          },
+        },
       ],
     });
     await expect(
@@ -1958,8 +2038,14 @@ describe("activity capacity", () => {
   });
 
   it("reports a real cap and its waiting list", async () => {
-    stubGraphql({ activityGroups: [{ activities: [row({ max_attender: 2, has_waiting_list: true })] }] });
-    const [a] = await new HoldsportClient(chatConfig).listActivities({ teamId: "1001" });
+    stubGraphql({
+      activityGroups: [
+        { activities: [row({ max_attender: 2, has_waiting_list: true })] },
+      ],
+    });
+    const [a] = await new HoldsportClient(chatConfig).listActivities({
+      teamId: "1001",
+    });
     expect(a!.max_attendees).toBe(2);
     expect(a!.has_waiting_list).toBe(true);
     // Over its cap: further sign-ups land on the waiting list.
@@ -1968,14 +2054,24 @@ describe("activity capacity", () => {
 
   it("treats Holdsport's 999 sentinel as uncapped", async () => {
     // Every ordinary session carries 999; surfacing "50 of 999" would be noise.
-    stubGraphql({ activityGroups: [{ activities: [row({ max_attender: 999 })] }] });
-    const [a] = await new HoldsportClient(chatConfig).listActivities({ teamId: "1001" });
+    stubGraphql({
+      activityGroups: [{ activities: [row({ max_attender: 999 })] }],
+    });
+    const [a] = await new HoldsportClient(chatConfig).listActivities({
+      teamId: "1001",
+    });
     expect(a!.max_attendees).toBeNull();
   });
 
   it("treats a missing or zero cap as uncapped", async () => {
-    stubGraphql({ activityGroups: [{ activities: [row({ max_attender: 0 }), row({ id: 2 })] }] });
-    const rows = await new HoldsportClient(chatConfig).listActivities({ teamId: "1001" });
+    stubGraphql({
+      activityGroups: [
+        { activities: [row({ max_attender: 0 }), row({ id: 2 })] },
+      ],
+    });
+    const rows = await new HoldsportClient(chatConfig).listActivities({
+      teamId: "1001",
+    });
     expect(rows.map((r) => r.max_attendees)).toEqual([null, null]);
     expect(rows.map((r) => r.has_waiting_list)).toEqual([false, false]);
   });
@@ -1994,9 +2090,15 @@ describe("myAttendance reports whether a change is still possible", () => {
       if (String(url).endsWith("/user")) return json({ id: 7 });
       // Page 2 is empty, which is how the server signals the end — serving a
       // full page forever would now be read as truncation, correctly.
-      if (Number(new URL(String(url)).searchParams.get("page")) > 1) return json([]);
+      if (Number(new URL(String(url)).searchParams.get("page")) > 1)
+        return json([]);
       return json([
-        { id: 1, starttime: "2026-06-04T16:00:00+02:00", actions: [], activities_users: [] },
+        {
+          id: 1,
+          starttime: "2026-06-04T16:00:00+02:00",
+          actions: [],
+          activities_users: [],
+        },
         {
           id: 2,
           starttime: "2026-06-05T16:00:00+02:00",
@@ -2045,13 +2147,17 @@ describe("registration deadline", () => {
               name: "Efterårsstævne",
               starttime: { iso8601: "2026-09-19T08:00:00+02:00" },
               endtime: { iso8601: "2026-09-19T17:00:00+02:00" },
-              absolute_registration_deadline: { iso8601: "2026-08-29T10:00:00Z" },
+              absolute_registration_deadline: {
+                iso8601: "2026-08-29T10:00:00Z",
+              },
             },
           ],
         },
       ],
     });
-    const [a] = await new HoldsportClient(chatConfig).listActivities({ teamId: "1001" });
+    const [a] = await new HoldsportClient(chatConfig).listActivities({
+      teamId: "1001",
+    });
     expect(a!.registration_deadline).toBe("2026-08-29T10:00:00Z");
   });
 
@@ -2060,12 +2166,18 @@ describe("registration deadline", () => {
       activityGroups: [
         {
           activities: [
-            { id: 2, name: "Træning", starttime: { iso8601: "2026-09-16T18:10:00+02:00" } },
+            {
+              id: 2,
+              name: "Træning",
+              starttime: { iso8601: "2026-09-16T18:10:00+02:00" },
+            },
           ],
         },
       ],
     });
-    const [a] = await new HoldsportClient(chatConfig).listActivities({ teamId: "1001" });
+    const [a] = await new HoldsportClient(chatConfig).listActivities({
+      teamId: "1001",
+    });
     expect(a!.registration_deadline).toBe("");
   });
 });
@@ -2154,25 +2266,42 @@ describe("myAttendance guards its window like its sibling", () => {
     stubEndless();
     // Returning {} here is indistinguishable from "this team has no activities".
     await expect(
-      new HoldsportClient(baseConfig).myAttendance({ teamId: "1001", maxPages: 0 }),
+      new HoldsportClient(baseConfig).myAttendance({
+        teamId: "1001",
+        maxPages: 0,
+      }),
     ).rejects.toThrow(/maxPages must be a positive whole number/);
   });
 
   it("separates having no row from having a row with no status", async () => {
     stubFetch((url) => {
       if (String(url).endsWith("/user")) return json({ id: 7 });
-      if (Number(new URL(String(url)).searchParams.get("page")) > 1) return json([]);
+      if (Number(new URL(String(url)).searchParams.get("page")) > 1)
+        return json([]);
       return json([
-        { id: 1, starttime: "2026-06-04T16:00:00+02:00", actions: [], activities_users: [] },
+        {
+          id: 1,
+          starttime: "2026-06-04T16:00:00+02:00",
+          actions: [],
+          activities_users: [],
+        },
         {
           id: 2,
           starttime: "2026-06-05T16:00:00+02:00",
           actions: [],
-          activities_users: [{ user_id: 7, status: "Ukendt", updated_at: "2026-06-01T09:00:00+02:00" }],
+          activities_users: [
+            {
+              user_id: 7,
+              status: "Ukendt",
+              updated_at: "2026-06-01T09:00:00+02:00",
+            },
+          ],
         },
       ]);
     });
-    const got = await new HoldsportClient(baseConfig).myAttendance({ teamId: "1001" });
+    const got = await new HoldsportClient(baseConfig).myAttendance({
+      teamId: "1001",
+    });
     expect(got[1]!.code).toBe(-1);
     // A row exists, so -1 would be wrong — a caller reading it as "not asked
     // yet" would offer to sign up someone who already has an answer recorded.
@@ -2188,8 +2317,22 @@ describe("respondToActivity refuses to invent a request", () => {
   });
 
   const OPEN_ACTIONS = [
-    { activities_user: { user_id: 42, picked: 1, joined_status: 1, name: "Tilmeld" } },
-    { activities_user: { user_id: 42, picked: 1, joined_status: 2, name: "Afmeld" } },
+    {
+      activities_user: {
+        user_id: 42,
+        picked: 1,
+        joined_status: 1,
+        name: "Tilmeld",
+      },
+    },
+    {
+      activities_user: {
+        user_id: 42,
+        picked: 1,
+        joined_status: 2,
+        name: "Afmeld",
+      },
+    },
   ];
 
   /** Serve one activity and record any write that escapes. */
@@ -2213,7 +2356,9 @@ describe("respondToActivity refuses to invent a request", () => {
       actions: OPEN_ACTIONS,
     });
     await expect(
-      new HoldsportClient(baseConfig).respondToActivity(900, "attend", { confirm: true }),
+      new HoldsportClient(baseConfig).respondToActivity(900, "attend", {
+        confirm: true,
+      }),
     ).rejects.toThrow(/no action_path/);
     expect(writes()).toEqual([]);
   });
@@ -2227,7 +2372,9 @@ describe("respondToActivity refuses to invent a request", () => {
       actions: OPEN_ACTIONS,
     });
     await expect(
-      new HoldsportClient(baseConfig).respondToActivity(900, "decline", { confirm: true }),
+      new HoldsportClient(baseConfig).respondToActivity(900, "decline", {
+        confirm: true,
+      }),
     ).rejects.toThrow(/no action_method/);
     expect(writes()).toEqual([]);
   });
@@ -2240,7 +2387,9 @@ describe("respondToActivity refuses to invent a request", () => {
       actions: OPEN_ACTIONS,
     });
     await expect(
-      new HoldsportClient(baseConfig).respondToActivity(900, "attend", { confirm: true }),
+      new HoldsportClient(baseConfig).respondToActivity(900, "attend", {
+        confirm: true,
+      }),
     ).rejects.toThrow(/refusing to send credentials over http:/);
     expect(writes()).toEqual([]);
   });
@@ -2252,7 +2401,10 @@ describe("respondToActivity refuses to invent a request", () => {
       action_path: "/v1/activities/900/activities_users/555",
       actions: OPEN_ACTIONS,
     });
-    const plan = await new HoldsportClient(baseConfig).planResponse(900, "decline");
+    const plan = await new HoldsportClient(baseConfig).planResponse(
+      900,
+      "decline",
+    );
     expect(plan).toMatchObject({
       name: "Afmeld",
       joined_status: 2,
@@ -2274,11 +2426,14 @@ describe("respondToActivity refuses to invent a request", () => {
     const { writes } = stubActivity({
       id: 900,
       action_method: "POST",
-      action_path: "https://evil.example.com/v1/activities/900/activities_users",
+      action_path:
+        "https://evil.example.com/v1/activities/900/activities_users",
       actions: OPEN_ACTIONS,
     });
     await expect(
-      new HoldsportClient(baseConfig).respondToActivity(900, "attend", { confirm: true }),
+      new HoldsportClient(baseConfig).respondToActivity(900, "attend", {
+        confirm: true,
+      }),
     ).rejects.toThrow(/refusing to send credentials to evil.example.com/);
     expect(writes()).toEqual([]);
   });
@@ -2296,9 +2451,23 @@ describe("respondToActivity refuses to invent a request", () => {
       action_path: "/v1/activities/900/activities_users",
       actions: [
         { activities_user: { user_id: 42, name: "Tilmeld" } },
-        { activities_user: { user_id: 42, joined_status: "nonsense", name: "Afmeld" } },
-        { activities_user: { user_id: 42, joined_status: null, name: "Tilmeld" } },
-        { activities_user: { user_id: 42, joined_status: "", name: "Tilmeld" } },
+        {
+          activities_user: {
+            user_id: 42,
+            joined_status: "nonsense",
+            name: "Afmeld",
+          },
+        },
+        {
+          activities_user: {
+            user_id: 42,
+            joined_status: null,
+            name: "Tilmeld",
+          },
+        },
+        {
+          activities_user: { user_id: 42, joined_status: "", name: "Tilmeld" },
+        },
       ],
     });
     const client = new HoldsportClient(baseConfig);
@@ -2317,10 +2486,14 @@ describe("respondToActivity refuses to invent a request", () => {
       action_method: "POST",
       action_path: "/v1/activities/900/activities_users",
       actions: [
-        { activities_user: { user_id: 42, joined_status: 7, name: "Noget nyt" } },
+        {
+          activities_user: { user_id: 42, joined_status: 7, name: "Noget nyt" },
+        },
       ],
     });
-    const offered = await new HoldsportClient(baseConfig).attendanceActions(900);
+    const offered = await new HoldsportClient(baseConfig).attendanceActions(
+      900,
+    );
     expect(offered.map((o) => [o.name, o.joined_status])).toEqual([
       ["Noget nyt", 7],
     ]);

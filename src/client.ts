@@ -426,7 +426,11 @@ export interface MyAttendance {
  */
 function offeredAnswers(
   actions?: Array<{ activities_user?: unknown } | null> | null,
-): Array<{ name: string; joined_status: number; user: Record<string, unknown> }> {
+): Array<{
+  name: string;
+  joined_status: number;
+  user: Record<string, unknown>;
+}> {
   return (actions ?? []).flatMap((x) => {
     const u = x?.activities_user;
     if (!u || typeof u !== "object") return [];
@@ -500,7 +504,9 @@ function checkWindow(
     }
   }
   if (!Number.isInteger(maxPages) || maxPages < 1) {
-    throw new Error(`maxPages must be a positive whole number, got ${maxPages}`);
+    throw new Error(
+      `maxPages must be a positive whole number, got ${maxPages}`,
+    );
   }
 }
 
@@ -895,7 +901,9 @@ function toActivitySummary(a: RawActivity): ActivitySummary {
       // Keyed on id, not name: a team whose name comes back blank is still a
       // team the activity is shared with, and dropping it would tell a caller
       // matching on id that the session is private.
-      .filter((t): t is { id: number; name?: string } => typeof t.id === "number")
+      .filter(
+        (t): t is { id: number; name?: string } => typeof t.id === "number",
+      )
       .map((t) => ({ id: t.id, name: (t.name ?? "").trim() })),
   };
 }
@@ -1727,9 +1735,7 @@ export class HoldsportClient {
       for (const a of rows) {
         const day = a.starttime ? toWallClock(a.starttime).date : "";
         if (to !== undefined && day > to) continue;
-        const mine = (a.activities_users ?? []).find(
-          (u) => u.user_id === myId,
-        );
+        const mine = (a.activities_users ?? []).find((u) => u.user_id === myId);
         const offers = offeredAnswers(a.actions);
         found[a.id] = {
           activity_id: a.id,
@@ -2067,8 +2073,7 @@ export class HoldsportClient {
         players: a.player_count ?? 0,
         coaches: a.coach_count ?? 0,
         // Same sentinel as the summary: 999 means no limit, not a cap of 999.
-        max:
-          a.max_attender && a.max_attender !== UNCAPPED ? a.max_attender : 0,
+        max: a.max_attender && a.max_attender !== UNCAPPED ? a.max_attender : 0,
       },
       attendance: {
         attending_players: names(a.attending_players),

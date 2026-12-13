@@ -345,8 +345,7 @@ export function renderActivity(
   ];
   if (a.meeting_time) lines.push(`Meet:    ${a.meeting_time}`);
   lines.push(`Type:    ${a.event_type || "—"}`, `Place:   ${a.place || "—"}`);
-  if (a.registration_type)
-    lines.push(`Sign-up: ${a.registration_type}`);
+  if (a.registration_type) lines.push(`Sign-up: ${a.registration_type}`);
   if (a.comment)
     lines.push(`Note:    ${a.comment.replace(/\s+/g, " ").trim()}`);
 
@@ -408,10 +407,15 @@ export function renderMyAttendance(
 
 /** The answers an activity accepts right now, with the request each would send. */
 export function renderAttendanceActions(actions: AttendanceAction[]): string {
-  if (actions.length === 0) return "(registration closed — no answers accepted)";
+  if (actions.length === 0)
+    return "(registration closed — no answers accepted)";
   return table(
     ["Answer", "Code", "Request"],
-    actions.map((x) => [x.name, String(x.joined_status), `${x.method} ${x.path}`]),
+    actions.map((x) => [
+      x.name,
+      String(x.joined_status),
+      `${x.method} ${x.path}`,
+    ]),
   );
 }
 
