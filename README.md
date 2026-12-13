@@ -12,7 +12,7 @@ Two binaries share the same underlying client:
 - **`bin/holdsport`** — the CLI (rosters, schedule, attendance, chat, email) for the terminal.
 - **`bin/holdsport-mcp`** — the MCP server, exposing the same commands as tools.
 
-All commands are **read-only** except three deliberate writes — creating an activity, editing one (see [Creating & editing activities](#creating--editing-activities)), and answering one on your own behalf (`respond` / `respond_to_activity`) — each gated behind an explicit `--yes` on the CLI or a `confirm: true` argument on the MCP tool. Everything else cannot modify data, making it safe to connect to an agent.
+All commands are **read-only** except three deliberate writes — creating an activity, editing one (see [Creating & editing activities](#creating--editing-activities)), and answering one on your own behalf (`respond` / `respond_to_activity`) — each gated behind an explicit `--yes` on the CLI or a `confirm: true` argument on the MCP tool. The MCP server can also be started with `--read-only`, which removes its write tools entirely. Everything else cannot modify data, making it safe to connect to an agent.
 
 To install on your local machine, using Claude Cowork, see: [Register with Claude Cowork](#register-with-claude-cowork)
 
@@ -100,7 +100,7 @@ What to know before using the writes:
 
 ## MCP server
 
-Every MCP tool maps to a specific operation, with no raw request/path escape hatch, so an agent driving it can never reach an unintended endpoint. All tools are reads except `create_activity`, `update_activity` (see [Creating & editing activities](#creating--editing-activities)) and `respond_to_activity`, which require an explicit `confirm: true` argument — their descriptions instruct the agent to show the user the details and get approval before setting it. The chat/email tools are read-only, and no generic GraphQL tool is exposed.
+Every MCP tool maps to a specific operation, with no raw request/path escape hatch, so an agent driving it can never reach an unintended endpoint. All tools are reads except `create_activity`, `update_activity` (see [Creating & editing activities](#creating--editing-activities)) and `respond_to_activity`, which are dropped entirely when the server is started with `--read-only`, and otherwise require an explicit `confirm: true` argument — their descriptions instruct the agent to show the user the details and get approval before setting it. The chat/email tools are read-only, and no generic GraphQL tool is exposed.
 
 `respond_to_activity` (sign up for / withdraw from an activity, as the logged-in user) is the one endpoint not fixed in advance: the path and HTTP method come from the activity's own `actions`, because they genuinely vary (a POST to create an answer, a PUT to a row-specific path to change one). The client refuses to supply either if the server omits it, and refuses to send credentials anywhere but `https://api.holdsport.dk`. `attendance_actions` surfaces that same path so a caller can see what would be submitted before approving it.
 
@@ -108,10 +108,15 @@ By default, credentials are passed on **every tool call**: each tool takes `user
 
 With `--credentials-from-env`, the server instead reads `HOLDSPORT_USERNAME` / `HOLDSPORT_PASSWORD` from its environment at startup (and exits if either is missing), and the `username` / `password` arguments disappear from every tool's schema — so the credentials never pass through the model, and an agent can't switch to another login. `team_id` stays a per-call argument either way (`HOLDSPORT_TEAM_ID` is not read).
 
+Started with `--read-only`, the server drops the three write tools (`create_activity`, `update_activity`, `respond_to_activity`) altogether — they are not registered, so they are absent from the tool list and no prompt can reach them. Without the flag they are available, each still requiring `confirm: true` per call. The two flags are independent and can be combined.
+
 ```sh
 bun bin/holdsport-mcp                         # credentials per tool call
 bun bin/holdsport-mcp --credentials-from-env  # credentials from env
+bun bin/holdsport-mcp --read-only             # no write tools at all
 ```
+
+For an agent that should only ever look, add `"--read-only"` to the `args` in the registrations below.
 
 ### Register with Claude Cowork
 
@@ -154,4 +159,4 @@ See also: [https://coworkerai.io/guide/mcp-setup](https://coworkerai.io/guide/mc
 
 ### Tools
 
-`teams`, `members`, `member`, `roster`, `notes`, `activities`, `activities_in_range`, `my_attendance`, `attendance_actions`, `respond_to_activity`, `activity`, `event_types`, `create_activity`, `update_activity`, `tasks`, `user`, `profiles`, `chats`, `chat`, `emails`, and `email`. Every tool requires `username` and `password` (unless the server runs with `--credentials-from-env`); team-scoped tools also need a `team_id`. The GraphQL tools (`chats`, `chat`, `emails`, `email`, `activities`, `activity`, `event_types`, `create_activity`, `update_activity`) authenticate over GraphQL, so their `username` must be the **login username**, not the email. `create_activity`, `update_activity` and `respond_to_activity` are the only tools that write; everything else is read-only.
+`teams`, `members`, `member`, `roster`, `notes`, `activities`, `activities_in_range`, `my_attendance`, `attendance_actions`, `respond_to_activity`, `activity`, `event_types`, `create_activity`, `update_activity`, `tasks`, `user`, `profiles`, `chats`, `chat`, `emails`, and `email`. Every tool requires `username` and `password` (unless the server runs with `--credentials-from-env`); team-scoped tools also need a `team_id`. The GraphQL tools (`chats`, `chat`, `emails`, `email`, `activities`, `activity`, `event_types`, `create_activity`, `update_activity`) authenticate over GraphQL, so their `username` must be the **login username**, not the email. `create_activity`, `update_activity` and `respond_to_activity` are the only tools that write, and are absent when the server runs with `--read-only`; everything else is read-only.

@@ -26,7 +26,7 @@ Two front-ends over one shared data layer:
 - `src/client.ts` — `HoldsportClient`: all API access and business logic, shared by both binaries. Returns plain JS data and throws `Error`; it never prints or calls `process.exit` — each front-end decides presentation (CLI prints and exits; MCP maps throws to tool errors).
 - `src/render.ts` — CLI-only terminal rendering (tables, CSV, transcripts). The MCP server never imports it; it returns pretty-printed JSON.
 - `bin/holdsport` — CLI: arg parsing + dispatch to client + render.
-- `bin/holdsport-mcp` — MCP server: pure tool wiring around the client. By default credentials arrive **per tool call** (`username`/`password`/`team_id` arguments) and the server never reads env. The one startup flag, `--credentials-from-env`, reads `HOLDSPORT_USERNAME`/`HOLDSPORT_PASSWORD` at startup instead and drops `username`/`password` from every tool schema (`team_id` stays per call). Either way a fresh client is built per call; unknown flags are a startup error.
+- `bin/holdsport-mcp` — MCP server: pure tool wiring around the client. By default credentials arrive **per tool call** (`username`/`password`/`team_id` arguments) and the server never reads env. Two independent startup flags. `--credentials-from-env` reads `HOLDSPORT_USERNAME`/`HOLDSPORT_PASSWORD` at startup instead and drops `username`/`password` from every tool schema (`team_id` stays per call). `--read-only` leaves the three write tools unregistered (register through `writeTool`, not `tool`, for anything that writes, or the flag won't cover it). Either way a fresh client is built per call; unknown flags are a startup error.
 
 ### Two backends inside the client
 
@@ -39,7 +39,7 @@ Everything is a read except `createActivity` / `updateActivity` / `respondToActi
 
 - No raw request/path/GraphQL escape hatch in the CLI or MCP tools. The one endpoint not fixed in advance is `respondToActivity`'s, which comes from the activity's own `actions` — bounded instead by refusing a missing path or method, and refusing any target but `https://api.holdsport.dk`.
 - **A new client capability needs an MCP tool.** The MCP server is the point of the package; leaving a method CLI-only quietly halves the feature.
-- Writes are gated: CLI `--yes` (dry-run/diff by default), MCP `confirm: true`. The CLI's `respond` dry run uses `planResponse`, the same resolution `respondToActivity` writes from, so preview and write cannot pick different answers.
+- Writes are gated: CLI `--yes` (dry-run/diff by default); MCP `confirm: true` per call, and `--read-only` at startup removes the write tools from the server altogether. The CLI's `respond` dry run uses `planResponse`, the same resolution `respondToActivity` writes from, so preview and write cannot pick different answers.
 - `send()` is the client's **only** REST write transport and exists solely for `respondToActivity`. It is private, and callers never assemble a path — the path comes from the activity itself. It is also never *defaulted*: a missing `action_path` or `action_method` is refused, because defaulting them rebuilds the two things reading them from the server was meant to avoid.
 - No delete is exposed anywhere. The API *can* delete — `CancelActivity` with `mark_as_canceled: false` removes an activity outright (verified live) — but no command or tool wraps it, deliberately.
 
@@ -79,4 +79,4 @@ Signing up or withdrawing is the one REST write. It never constructs the request
 
 ## Tests
 
-`bun:test`, fully offline: `stubFetch` in `test/client.test.ts` replaces `globalThis.fetch` with canned responses, and env vars are saved/restored around tests so the real `.env` doesn't leak in. New client behavior should follow this pattern — no live network in tests.
+`bun:test`, fully offline. `test/mcp.test.ts` spawns the real MCP binary and lists its tools to pin the `--read-only` gating. For the client, `stubFetch` in `test/client.test.ts` replaces `globalThis.fetch` with canned responses, and env vars are saved/restored around tests so the real `.env` doesn't leak in. New client behavior should follow this pattern — no live network in tests.
