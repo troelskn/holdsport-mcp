@@ -11,10 +11,11 @@
  *    token echoed back in a raw `Authorization` header — all reverse-engineered
  *    from the mobile app.
  *
- * Everything is read-only except two deliberate write paths: `createActivity`
+ * Everything is read-only except three deliberate write paths: `createActivity`
  * and `updateActivity` (GraphQL `ChangeCurrentTeam` + `CreateActivity` /
- * `UpdateActivity`, with the team switch verified before writing). There is
- * still no raw-request escape hatch.
+ * `UpdateActivity`, with the team switch verified before writing), and
+ * `respondToActivity` (REST, request taken from the activity's own `actions`).
+ * There is still no raw-request escape hatch.
  *
  * Nothing in here writes to the terminal or calls process.exit: methods return
  * plain JS data and throw `Error` on failure, so each front-end decides how to
@@ -1069,6 +1070,13 @@ export class HoldsportClient {
     if (url.host !== new URL(DEFAULT_BASE_URL).host) {
       throw new Error(
         `refusing to send credentials to ${url.host}; expected ${new URL(DEFAULT_BASE_URL).host}`,
+      );
+    }
+    // Same reasoning for the scheme: the host check alone would let an
+    // `http://api.holdsport.dk/…` path send the password in cleartext.
+    if (url.protocol !== "https:") {
+      throw new Error(
+        `refusing to send credentials over ${url.protocol}//; expected https://`,
       );
     }
     const auth = Buffer.from(

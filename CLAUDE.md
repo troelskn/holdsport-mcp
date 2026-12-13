@@ -37,7 +37,7 @@ Two front-ends over one shared data layer:
 
 Everything is a read except `createActivity` / `updateActivity` / `respondToActivity`. Deliberate safety properties that must not be eroded:
 
-- No raw request/path/GraphQL escape hatch in the CLI or MCP tools. The one endpoint not fixed in advance is `respondToActivity`'s, which comes from the activity's own `actions` — bounded instead by refusing a missing path or method, and refusing any host but `api.holdsport.dk`.
+- No raw request/path/GraphQL escape hatch in the CLI or MCP tools. The one endpoint not fixed in advance is `respondToActivity`'s, which comes from the activity's own `actions` — bounded instead by refusing a missing path or method, and refusing any target but `https://api.holdsport.dk`.
 - **A new client capability needs an MCP tool.** The MCP server is the point of the package; leaving a method CLI-only quietly halves the feature.
 - Writes are gated: CLI `--yes` (dry-run/diff by default), MCP `confirm: true`.
 - `send()` is the client's **only** REST write transport and exists solely for `respondToActivity`. It is private, and callers never assemble a path — the path comes from the activity itself. It is also never *defaulted*: a missing `action_path` or `action_method` is refused, because defaulting them rebuilds the two things reading them from the server was meant to avoid.
@@ -72,7 +72,7 @@ Signing up or withdrawing is the one REST write. It never constructs the request
   And a hardcoded `POST` for the second answer would create a *second*
   attendance row rather than update the first — that is the concrete failure
   this design prevents, observed rather than inferred.
-- The same reasoning forbids *defaulting* the pieces: a missing `action_path` or `action_method` is refused, since supplying either rebuilds what reading them from the server was meant to avoid. `send()` also refuses any host but `api.holdsport.dk`, because that path is response data and the request carries HTTP Basic credentials.
+- The same reasoning forbids *defaulting* the pieces: a missing `action_path` or `action_method` is refused, since supplying either rebuilds what reading them from the server was meant to avoid. `send()` also refuses any host but `api.holdsport.dk` and any scheme but `https:`, because that path is response data and the request carries HTTP Basic credentials.
 - **The actions are re-read immediately before writing.** A plan made an hour earlier may offer a choice the server no longer accepts; the fresh read turns that into a loud failure rather than a forced write.
 - An empty `actions` array means registration is closed. Refuse; never fall back to a constructed POST.
 - `joined_status` 1 = attending, 2 = not attending — the same semantics as the `status_code` on an attendance row.

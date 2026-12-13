@@ -2232,6 +2232,19 @@ describe("respondToActivity refuses to invent a request", () => {
     expect(writes()).toEqual([]);
   });
 
+  it("will not send credentials over plain http, even to the right host", async () => {
+    const { writes } = stubActivity({
+      id: 900,
+      action_method: "POST",
+      action_path: "http://api.holdsport.dk/v1/activities/900/activities_users",
+      actions: OPEN_ACTIONS,
+    });
+    await expect(
+      new HoldsportClient(baseConfig).respondToActivity(900, "attend", { confirm: true }),
+    ).rejects.toThrow(/refusing to send credentials over http:/);
+    expect(writes()).toEqual([]);
+  });
+
   it("will not send credentials to a host the server chose", async () => {
     // action_path is response data, and the request carries HTTP Basic auth.
     const { writes } = stubActivity({
